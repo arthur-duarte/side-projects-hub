@@ -43,8 +43,8 @@ function fail(res, kind) {
   return res.status(status).json({ error });
 }
 
-function modelConfig(model, schema) {
-  const config = { responseMimeType: 'application/json', responseSchema: schema };
+function modelConfig(model, schema, structured) {
+  const config = { responseMimeType: 'application/json', ...(structured ? { responseSchema: schema } : {}) };
   // These model families support LOW; MINIMAL is not supported on 3.8 or Hydrogen.
   if (/^gemini-(3\.8-flash|4-hydrogen)(?:$|-)/.test(model)) {
     config.thinkingConfig = { thinkingLevel: 'LOW' };
@@ -54,7 +54,7 @@ function modelConfig(model, schema) {
   return config;
 }
 
-async function generate(res, { task, parts, instruction, schema, validate, attemptMs = 10000, totalMs = 24000 }) {
+async function generate(res, { task, parts, instruction, schema, validate, attemptMs = 10000, totalMs = 24000, jsonMode = false }) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return fail(res, 'config');
   const configured = models(task);
@@ -64,7 +64,7 @@ async function generate(res, { task, parts, instruction, schema, validate, attem
   const eligible = configured.filter(model => (unavailable.get(model) || 0) <= now);
   // If all models are temporarily marked unavailable, still allow one probe.
   const candidates = eligible.length ? eligible : configured.slice(0, 1);
-  let failure = 'unavailable', sawQuota = false;
+  let failure = 'unavailable', sawQuota = false, sawOverload = false, structured = !jsonMode;
   for (const model of candidates) {
     const remaining = deadline - Date.now();
     if (remaining < 1000) break;
@@ -73,9 +73,9 @@ async function generate(res, { task, parts, instruction, schema, validate, attem
     const report = result => console.info('Gemini', { task, model, status: status || null, result, elapsedMs: Date.now() - started });
     try {
       const payload = {
-        ...(instruction ? { systemInstruction: { parts: [{ text: instruction }] } } : {}),
+        ...(instruction ? { systemInstruction: { parts: [{ text: instruction + (jsonMode ? '\nRetorne somente um objeto JSON, sem Markdown, com os campos obrigatórios e os tipos indicados neste esquema: ' + JSON.stringify(schema) : '') }] } } : {}),
         contents: [{ role: 'user', parts }],
-        generationConfig: modelConfig(model, schema)
+        generationConfig: modelConfig(model, schema, structured)
       };
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
         encodeURIComponent(model) + ':generateContent', {
@@ -96,7 +96,7 @@ async function generate(res, { task, parts, instruction, schema, validate, attem
         if (status === 429) { failure = 'quota'; sawQuota = true; unavailable.set(model, Date.now() + 15000); }
         else if (status === 400 || status === 404) { failure = 'model'; if (status === 404) unavailable.set(model, Date.now() + 60000); }
         else if ([408, 504].includes(status)) failure = 'timeout';
-        else failure = 'unavailable';
+        else { failure = 'unavailable'; if (status === 503) sawOverload = true; }
         report(failure);
         continue;
       }
@@ -111,8 +111,8 @@ async function generate(res, { task, parts, instruction, schema, validate, attem
       }
       const content = candidate?.content?.parts?.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('') || '';
       let parsed;
-      try { parsed = JSON.parse(content); } catch { failure = 'unavailable'; report('invalid-json'); continue; }
-      if (!validate(parsed)) { failure = 'unavailable'; report('invalid-schema'); continue; }
+      try { parsed = JSON.parse(content); } catch { failure = 'unavailable'; structured = true; report('invalid-json'); continue; }
+      if (!validate(parsed)) { failure = 'unavailable'; structured = true; report('invalid-schema'); continue; }
       unavailable.delete(model);
       report('ok');
       return res.status(200).json(parsed);
@@ -121,7 +121,7 @@ async function generate(res, { task, parts, instruction, schema, validate, attem
       report(failure);
     }
   }
-  return fail(res, sawQuota ? 'quota' : failure);
+  return fail(res, sawQuota ? 'quota' : sawOverload ? 'unavailable' : failure);
 }
 
 module.exports = { readBody, generate };

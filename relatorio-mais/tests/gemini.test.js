@@ -64,6 +64,9 @@ test('organização ignora thought e valida estrutura', async () => {
   const good = { oficina: 'Costura', responsavel: '', objetivo: '', activities: [{ date:'', what:'Atividade', how:'', materials:'' }], pending: [] };
   const result = await invoke(organize, { text: 'Atividade.' }, [ok({ activities: [null] }), ok(good, [{ thought: true, text: 'interno' }])]);
   assert.equal(result.status, 200); assert.deepEqual(result.body, good); assert.equal(result.requests.length, 2);
+  assert.equal(result.requests[0].payload.generationConfig.responseSchema, undefined);
+  assert.ok(result.requests[0].payload.systemInstruction.parts[0].text.includes('campos obrigatórios'));
+  assert.ok(result.requests[1].payload.generationConfig.responseSchema);
 });
 test('transcrição aceita texto vazio e preserva áudio', async () => {
   const result = await invoke(transcribe, { mime:'audio/wav',audio:'AAAA' }, [ok({ text: '' })]);

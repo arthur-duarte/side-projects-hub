@@ -12,7 +12,7 @@ module.exports = async (req, res) => {
   const activity = { type: 'OBJECT', properties: { date: str, what: str, how: str, materials: str }, required: ['date', 'what', 'how', 'materials'] };
   const schema = { type: 'OBJECT', properties: { oficina: str, responsavel: str, objetivo: str, activities: { type: 'ARRAY', items: activity }, pending: { type: 'ARRAY', items: str } }, required: ['oficina', 'responsavel', 'objetivo', 'activities', 'pending'] };
   return generate(res, {
-    task: 'organizar', instruction, schema,
+    task: 'organizar', instruction, schema, jsonMode: true,
     parts: [{ text: JSON.stringify({ context: clean, relato: body.text }) }],
     validate: p => Boolean(p && ['oficina', 'responsavel', 'objetivo'].every(k => typeof p[k] === 'string') && Array.isArray(p.activities) && p.activities.length <= 150 && p.activities.every(a => a && ['date', 'what', 'how', 'materials'].every(k => typeof a[k] === 'string')) && Array.isArray(p.pending) && p.pending.every(x => typeof x === 'string')),
     attemptMs: body.text.length > 6000 ? 18000 : 12000,
