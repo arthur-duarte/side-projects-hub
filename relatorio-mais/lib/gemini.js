@@ -4,8 +4,10 @@
 const DEFAULT_FALLBACKS = 'gemini-3.5-flash-lite,gemini-4-hydrogen';
 const unavailable = new Map();
 
-function models() {
+function models(task) {
+  const textTask = task === 'revisar' || task === 'organizar';
   return [...new Set([
+    ...(textTask ? [process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite'] : []),
     process.env.GEMINI_MODEL || 'gemini-3.8-flash',
     ...(process.env.GEMINI_FALLBACK_MODELS || DEFAULT_FALLBACKS).split(',')
   ].map(m => m.trim().replace(/^models\//, '')).filter(m => /^[a-zA-Z0-9._-]+$/.test(m)))].slice(0, 3);
@@ -55,7 +57,7 @@ function modelConfig(model, schema) {
 async function generate(res, { task, parts, instruction, schema, validate, attemptMs = 10000, totalMs = 24000 }) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return fail(res, 'config');
-  const configured = models();
+  const configured = models(task);
   if (!configured.length) return fail(res, 'model');
   const now = Date.now();
   const deadline = now + totalMs;

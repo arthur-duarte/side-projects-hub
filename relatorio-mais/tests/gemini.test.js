@@ -9,10 +9,11 @@ const ok = (object, parts = []) => new Response(JSON.stringify({ candidates: [{ 
 const error = (status, details = []) => new Response(JSON.stringify({ error: { details } }), { status });
 
 async function invoke(handler, body, responses, options = {}) {
-  const prev = { fetch: global.fetch, key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, fallback: process.env.GEMINI_FALLBACK_MODELS };
+  const prev = { fetch: global.fetch, key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, fallback: process.env.GEMINI_FALLBACK_MODELS, text: process.env.GEMINI_TEXT_MODEL };
   const requests = [];
   process.env.GEMINI_API_KEY = 'test-key';
   process.env.GEMINI_MODEL = options.model || 'gemini-3.8-flash';
+  if (options.useDefaultTextModel) delete process.env.GEMINI_TEXT_MODEL; else process.env.GEMINI_TEXT_MODEL = process.env.GEMINI_MODEL;
   process.env.GEMINI_FALLBACK_MODELS = options.fallback || 'gemini-3.5-flash-lite,gemini-4-hydrogen';
   if (options.noKey) delete process.env.GEMINI_API_KEY;
   global.fetch = async (url, req) => {
@@ -29,7 +30,7 @@ async function invoke(handler, body, responses, options = {}) {
     return { ...output, requests };
   } finally {
     global.fetch = prev.fetch;
-    for (const [name, key] of [['GEMINI_API_KEY','key'],['GEMINI_MODEL','model'],['GEMINI_FALLBACK_MODELS','fallback']]) {
+    for (const [name, key] of [['GEMINI_API_KEY','key'],['GEMINI_MODEL','model'],['GEMINI_FALLBACK_MODELS','fallback'],['GEMINI_TEXT_MODEL','text']]) {
       if (prev[key] === undefined) delete process.env[name]; else process.env[name] = prev[key];
     }
   }
@@ -81,4 +82,11 @@ test('timeout usa alternativa e mantém limite de solicitações', async () => {
 test('quota traz mensagem específica e não repete o mesmo modelo', async () => {
   const result = await invoke(revise, { text:'Teste.' }, [error(429),error(429),error(429)], {model:'quota-model-a',fallback:'quota-model-b,quota-model-c'});
   assert.equal(result.status, 429); assert.equal(new Set(result.requests.map(r=>r.url)).size, 3);
+});
+
+test('modelo Flash-Lite é a primeira tentativa por padrão em revisão de texto', async () => {
+  const result = await invoke(revise, { text: 'Teste.' }, [ok({ text: 'Teste.', pending: [] })], { useDefaultTextModel: true });
+  assert.equal(result.status, 200);
+  assert.match(result.requests[0].url, /gemini-3\.5-flash-lite:generateContent/);
+  assert.equal(result.requests.length, 1);
 });
