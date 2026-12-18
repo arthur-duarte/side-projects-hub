@@ -100,34 +100,41 @@ function footerHTML(){
 function createPage(d, continuation=false){
  const el=document.createElement('article'); el.className='paper';
  const header='<img class="header-strip" src="'+HEADER_IMG+'" alt="Cabeçalho institucional">';
- const identification=continuation?'': '<div class="row service">SERVIÇO DE CONVIVÊNCIA E FORTALECIMENTO DE VÍNCULOS<span class="ano-central">'+esc(d.ano)+'</span></div><div class="row">OFICINA: '+esc(d.oficina)+'</div><div class="row">OBJETIVO: '+esc(d.objetivo)+'</div><div class="row">RESPONSÁVEL: '+esc(d.responsavel)+'</div><div class="row">MÊS: '+esc(d.mes.toUpperCase())+'                 ANO: '+esc(d.ano)+'</div>';
- el.innerHTML='<img class="watermark" src="'+WATERMARK_IMG+'" alt="Marca d’água"><div class="content">'+header+(continuation?'':'<div class="reporttitle">RELATÓRIO MENSAL DE ATIVIDADES</div>')+'<div class="frame">'+identification+'<div class="row bodycell"></div><div class="row signature">Assinatura:</div></div><footer class="foot">'+footerHTML()+'</footer><div class="page-number"></div></div>';
+ const identification=continuation?'': '<div class="row service">SERVIÇO DE CONVIVÊNCIA E FORTALECIMENTO DE VÍNCULOS<span class="ano-central">'+esc(d.ano)+'</span></div><div class="row"><strong>OFICINA:</strong> '+esc(d.oficina)+'</div><div class="row"><strong>OBJETIVO:</strong> '+esc(d.objetivo)+'</div><div class="row"><strong>RESPONSÁVEL:</strong> '+esc(d.responsavel)+'</div><div class="row"><strong>MÊS:</strong> '+esc(d.mes.toUpperCase())+'                 <strong>ANO:</strong> '+esc(d.ano)+'</div>';
+ el.innerHTML='<img class="watermark" src="'+WATERMARK_IMG+'" alt="Marca d’água"><div class="content">'+header+(continuation?'':'<div class="reporttitle">RELATÓRIO MENSAL DE ATIVIDADES</div>')+'<div class="frame">'+identification+'<div class="row bodycell"></div><div class="row signature"><strong>Assinatura:</strong></div></div><footer class="foot">'+footerHTML()+'</footer><div class="page-number"></div></div>';
  $('pages').append(el); return el;
 }
 function buildEntry(a){
  const date=a.date?a.date.split('-').reverse().join('/'):'';
- return ['OFICINA'+(date?' '+date:'')+':',a.what?(prefs.style==='topics'?'• ':'')+a.what:'',a.how?(prefs.style==='topics'?'• ':'')+a.how:''].filter(Boolean).join('\n\n');
+ const heading='OFICINA'+(date?' '+date:'')+':';
+ return { text:[heading,a.what?(prefs.style==='topics'?'• ':'')+a.what:'',a.how?(prefs.style==='topics'?'• ':'')+a.how:''].filter(Boolean).join('\n\n'),headingLength:heading.length };
 }
 function mergeMaterials(text,acts=[]){const seen=new Set(),out=[];for(const source of [text,...acts.map(a=>a.materials||'')])for(let item of String(source||'').split(/[\n;•]+/)){item=item.trim().replace(/^[-–*]\s+/,'').replace(/[.;]+$/,'').trim();if(!item)continue;const k=item.normalize('NFC').toLocaleLowerCase('pt-BR');if(!seen.has(k)){seen.add(k);out.push(item);}}return out;}
 function addMaterialsBlock(body,d,items){if(!items.length)return;function next(){body.closest('.paper').querySelector('.signature').style.visibility='hidden';body=createPage(d,true).querySelector('.bodycell');}const fits=()=>body.scrollHeight<=body.clientHeight+1;function heading(){let e=document.createElement('div');e.className='materials-heading';e.textContent='Materiais Utilizados';body.append(e);return e;}function itemEl(i){let e=document.createElement('div');e.className='materials-item';e.textContent='• '+items[i]+(i===items.length-1?'.':';');return e;}let head=heading(),first=itemEl(0);body.append(first);if(!fits()){first.remove();head.remove();next();head=heading();body.append(first);if(!fits())throw Error('Um material é longo demais para caber na página.');}for(let i=1;i<items.length;i++){let e=itemEl(i);body.append(e);if(!fits()){e.remove();next();body.append(e);if(!fits())throw Error('Um material é longo demais para caber na página.');}}}
+function setEntryText(el, text, headingLength){
+ el.replaceChildren();
+ const boldLength=Math.min(text.length,headingLength);
+ if(boldLength>0){const strong=document.createElement('strong');strong.textContent=text.slice(0,boldLength);el.append(strong);}
+ if(boldLength<text.length)el.append(document.createTextNode(text.slice(boldLength)));
+}
 function addTextWithPagination(firstBody,d,texts){
  let body=firstBody;
  const next=()=>{body.closest('.paper').querySelector('.signature').style.visibility='hidden';body=createPage(d,true).querySelector('.bodycell');};
  const fits=()=>body.scrollHeight<=body.clientHeight+1;
- for(const txt of texts){
-   let remaining=txt;
+ for(const entry of texts){
+   let remaining=entry.text,headingRemaining=entry.headingLength;
    while(remaining.length){
-     const e=document.createElement('div');e.className='entry';e.textContent=remaining;body.append(e);
+     const e=document.createElement('div');e.className='entry';setEntryText(e,remaining,headingRemaining);body.append(e);
      if(fits())break;
      e.remove();
      // Prefer whole activities on a new page when they fit there.
      if(body.children.length){next();continue;}
      body.append(e);
      let lo=0,hi=remaining.length;
-     while(lo<hi){let mid=Math.ceil((lo+hi)/2);e.textContent=remaining.slice(0,mid);if(fits())lo=mid;else hi=mid-1;}
+     while(lo<hi){let mid=Math.ceil((lo+hi)/2);setEntryText(e,remaining.slice(0,mid),headingRemaining);if(fits())lo=mid;else hi=mid-1;}
      if(!lo){e.remove();if(body===firstBody){next();continue;}throw new Error('Não há espaço para o conteúdo na folha A4. Reduza os dados de identificação.');}
      let cut=lo;if(lo<remaining.length){let space=remaining.slice(0,lo).search(/\s+\S*$/);if(space>lo/2)cut=space;}
-     e.textContent=remaining.slice(0,cut);remaining=remaining.slice(cut).trimStart();if(remaining)next();
+     setEntryText(e,remaining.slice(0,cut),headingRemaining);const tail=remaining.slice(cut);remaining=tail.trimStart();headingRemaining=Math.max(0,headingRemaining-cut-(tail.length-remaining.length));if(remaining)next();
    }
  }
  return body;
